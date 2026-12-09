@@ -1,0 +1,8 @@
+# Keep Linux line endings on every checkout (make and gcc on Linux expect LF)
+* text=auto eol=lf
+
+# Binary documents and images
+*.pdf  binary
+*.docx binary
+*.pptx binary
+*.png  binary
