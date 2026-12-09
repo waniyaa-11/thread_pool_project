@@ -28,6 +28,11 @@ make            # build ./tests, ./demo and ./bench
 | Report (LaTeX source, Overleaf) | [docs/report/main.tex](docs/report/main.tex) |
 | Report (Word) | [docs/report/thread_pool_project_Report.docx](docs/report/thread_pool_project_Report.docx) |
 | Slides | [docs/slides/thread_pool_project_Slides.pptx](docs/slides/thread_pool_project_Slides.pptx) |
+| Code zip (as submitted) | [docs/submission/thread_pool_project_Code.zip](docs/submission/thread_pool_project_Code.zip) |
+| How to open, run and present | [docs/guides/HOW_TO_RUN.md](docs/guides/HOW_TO_RUN.md) |
+| Study guide (viva questions, code tour) | [docs/guides/STUDY_GUIDE.md](docs/guides/STUDY_GUIDE.md) |
+| Diagrams | [docs/figures/](docs/figures/) |
+| Scripts that generated the slides, report and diagrams | [tools/](tools/README.md) |
 
 ## What this program does
 
@@ -70,6 +75,10 @@ make            # build ./tests, ./demo and ./bench
 | `results/` | CSV files, graphs and saved output from our runs |
 | `docs/report/` | Report: PDF, Word, and LaTeX source (single file, compiles on Overleaf) |
 | `docs/slides/` | Presentation slides (PowerPoint) |
+| `docs/guides/` | How-to-run guide and study guide |
+| `docs/figures/` | Design and Amdahl diagrams used in the report and slides |
+| `docs/submission/` | The code zip exactly as submitted |
+| `tools/` | Scripts that generated the slides, Word report and diagrams |
 
 ## Requirements
 
