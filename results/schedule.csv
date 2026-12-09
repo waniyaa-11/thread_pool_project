@@ -1,0 +1,8 @@
+schedule,time,speedup
+"static (one block/thread)",0.476128,2.3249
+"static,1000",0.351830,3.1463
+"dynamic,1",0.382154,2.8966
+"dynamic,1000",0.314740,3.5170
+"guided",0.343879,3.2190
+"pool, 1 task per thread",0.383455,2.8868
+"pool, 64 tasks/thread",0.324267,3.4137

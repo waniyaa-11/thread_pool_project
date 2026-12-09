@@ -1,0 +1,739 @@
+% =====================================================================
+%  CS-330 Operating Systems - Semester Project Report
+%  Topic 01: Thread Pools and OpenMP  (Group 7)
+%  Compile with pdfLaTeX (Overleaf default). All figures are drawn
+%  here with TikZ/pgfplots, so this single file is the whole project.
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,margin=2.2cm,footskip=1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+% ---------------------------------------------------------------- colours
+\definecolor{navy}{HTML}{1F5FAD}
+\definecolor{poolblue}{HTML}{257DE0}
+\definecolor{ompor}{HTML}{F47230}
+\definecolor{model}{HTML}{666666}
+\definecolor{ideal}{HTML}{B3B3B3}
+\definecolor{codebg}{HTML}{F2F4F7}
+\definecolor{headfill}{HTML}{DCE8F7}
+
+% ---------------------------------------------------------------- layout
+\titleformat{\section}{\Large\bfseries\color{navy}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{12pt}{4pt}
+\titlespacing*{\subsection}{0pt}{8pt}{2pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\emergencystretch}{3em}
+\setlist{itemsep=2pt,topsep=2pt,parsep=0pt}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\renewcommand{\arraystretch}{1.15}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% keep a code listing on one page: \begin{keeplisting} ... \end{keeplisting}
+\lstnewenvironment{keeplisting}[1][]
+  {\noindent\minipage{\linewidth}\lstset{#1}}
+  {\endminipage}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\small\color{gray}Topic 01 -- Thread Pools and OpenMP \quad|\quad Page \thepage}
+
+% inline code: \code{tp_wait()} prints underscores and brackets as typed
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+
+\lstset{basicstyle=\ttfamily\small,backgroundcolor=\color{codebg},frame=none,
+  xleftmargin=6pt,xrightmargin=6pt,aboveskip=6pt,belowskip=4pt,
+  columns=fullflexible,keepspaces=true,showstringspaces=false}
+
+% common look for all graphs
+\pgfplotsset{every axis/.append style={
+  axis lines=left, grid=major, grid style={gray!20},
+  tick label style={font=\small}, label style={font=\small},
+  legend style={font=\small,draw=none,fill=white,fill opacity=0.9,text opacity=1},
+  legend cell align=left}}
+
+\begin{document}
+
+% ================================================================ cover
+\begin{titlepage}
+\centering
+\vspace*{1.5cm}
+{\large\bfseries\color{gray}CS-330 \quad OPERATING SYSTEMS\par}
+\vspace{2pt}
+{\large\color{gray}Semester Project Report\par}
+\vspace{2.6cm}
+{\fontsize{30}{36}\selectfont\bfseries\color{navy}Thread Pools and OpenMP\par}
+\vspace{0.4cm}
+{\large\itshape\color{gray}A POSIX thread pool and OpenMP compared with Amdahl's law\par}
+\vspace{0.3cm}
+{\color{navy}\rule{0.8\textwidth}{0.8pt}\par}
+\vspace{0.5cm}
+{\Large\bfseries Topic 01 \quad|\quad Group 7\par}
+\vspace{2.2cm}
+\begin{tabular}{p{6.2cm}p{6.2cm}}
+\toprule
+\textbf{Member} & \textbf{Registration number}\\
+\midrule
+Syed Ali Asghar & {508491}\\
+Waniya Khan     & {527292}\\
+\bottomrule
+\end{tabular}
+\vfill
+Course Instructor: Dr.~Sana Nasim\par
+Lab Engineer: Mr.~Muhammad Ali\par
+BS Artificial Intelligence 2024\par
+December 2026\par
+\vspace{1cm}
+\end{titlepage}
+\setcounter{page}{1}
+
+% ================================================================ 1
+\section{Introduction}
+Many programs do a large number of independent pieces of work: a web server answers
+requests, a scientific program processes blocks of data. The simple way to use several
+cores is to create a new thread for every piece of work, but that is wasteful. Every
+\code{pthread_create()} asks the kernel for a new thread and stack, and every
+\code{pthread_join()} cleans it up. With small pieces of work, much of the time goes into
+creating and destroying threads; with thousands of pieces at once, the program may create
+thousands of threads and run out of memory, or spend its time switching between them.
+
+A \textbf{thread pool} solves both problems. A fixed number of worker threads is created
+once. Work is put into a shared queue, and every idle worker takes the next piece, runs it
+and comes back for more, so thread creation is paid once and the number of running threads
+never exceeds the pool size. \textbf{OpenMP} solves a similar problem from the compiler
+side: a \texttt{\#pragma} marks a loop as parallel, and the runtime splits it between a team
+of threads that it keeps alive between parallel regions.
+
+Good thread management alone does not make a program $p$ times faster on $p$ cores.
+\textbf{Amdahl's law} shows that the part of a program that must run serially puts an
+upper limit on the speedup. In this project we:
+\begin{enumerate}
+  \item built a thread pool in C with POSIX threads, one mutex and condition variables;
+  \item ran the same CPU-heavy job serially, with our pool and with OpenMP, on 1 to 4 threads;
+  \item compared the measured speedup with the speedup that Amdahl's law predicts; and
+  \item added extensions: a bounded queue with back-pressure, two shutdown modes, and
+        experiments on the serial fraction, task size and OpenMP scheduling policies.
+\end{enumerate}
+
+% ================================================================ 2
+\section{Background}
+\subsection{Thread pools}
+\emph{Operating System Concepts} describes thread pools in Section~4.5.1 as a form of
+\textbf{implicit threading}: the programmer describes tasks, and a library decides which
+thread runs them. The textbook lists three benefits: an existing thread serves a task
+faster than a new one; the pool limits how many threads exist at once; and separating the
+task from the mechanism that runs it allows different strategies, such as delayed or
+periodic tasks. The pool size is usually set from the number of CPUs, the memory, or the
+expected load.
+
+Real systems use thread pools everywhere. Java offers \code{ExecutorService} and
+\code{Executors.}\allowbreak\code{newFixedThreadPool()}. Windows has a thread pool API
+(\code{CreateThreadpoolWork()} and \code{SubmitThreadpoolWork()}). The Linux kernel runs
+deferred work through \textbf{workqueues}, whose worker threads appear as \code{kworker}
+in the process list. Apple's Grand Central Dispatch (Section~4.5.4) keeps pools of threads
+behind its dispatch queues.
+
+\subsection{Mutexes and condition variables}
+The queue of a thread pool is shared by the thread that submits work and by all the
+workers, so it is a critical section and must be protected by a \textbf{mutex}
+(Sections~6.5 and~7.3.1). A mutex alone is not enough: when the queue is empty a worker
+should sleep without using the CPU and wake up as soon as work arrives. This is what a
+\textbf{condition variable} provides (Section~7.3.3). \code{pthread_cond_wait()} releases
+the mutex and puts the thread to sleep in one atomic step; \code{pthread_cond_signal()}
+wakes one sleeping thread and \code{pthread_cond_broadcast()} wakes all of them. A woken
+thread must check its condition again in a \code{while} loop, because POSIX allows spurious
+wake-ups and another thread may have taken the work first. A pool with a limited queue size
+is the classic \textbf{bounded-buffer} (producer--consumer) problem of Section~7.1.1: the
+submitter is the producer and the workers are the consumers.
+
+\subsection{OpenMP}
+OpenMP (Section~4.5.3) is a set of compiler directives and library functions for
+shared-memory parallel programming in C, C++ and Fortran. It follows the
+\textbf{fork--join} model: at a parallel region a team of threads is created (or reused),
+runs the region, and waits for the others at the end. With
+\texttt{\#pragma omp parallel for} the iterations of a loop are divided between the threads.
+The \code{reduction(+:sum)} clause gives every thread a private copy of \code{sum} and adds
+the copies at the end, and the \code{schedule} clause decides how iterations are handed out:
+\code{static} divides the loop into equal blocks in advance, \code{dynamic} hands out a new
+block whenever a thread becomes free, and \code{guided} starts with large blocks and makes
+them smaller as the loop runs. GCC's runtime, \code{libgomp}, keeps its team of threads
+alive between parallel regions, so OpenMP itself is built on a thread pool.
+
+\subsection{Amdahl's law}
+Suppose a fraction $f$ of a program's run time on one core is serial and the rest, $1-f$,
+can be split perfectly between $p$ cores. The serial part takes the same time, and the
+parallel part takes $1/p$ of its old time. The best possible speedup is therefore
+(Section~4.2):
+\begin{equation}
+  \text{speedup}(p) \;\le\; \frac{1}{\,f + \dfrac{1-f}{p}\,}
+\end{equation}
+As $p$ grows, the second term goes to zero and the speedup can never exceed $1/f$. With 10\%
+serial code, no number of cores can make the program more than 10 times faster
+(Figure~\ref{fig:amdahl}). Amdahl's law assumes the parallel part has no overhead. Real
+programs pay for thread start-up, locking and uneven load, so measured speedups are lower.
+The \textbf{Karp--Flatt metric} turns a measured speedup $S$ back into the serial fraction
+that would explain it: $e = (1/S - 1/p)/(1 - 1/p)$. If $e$ is larger than the real serial
+fraction $f$, the difference is overhead.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=0.52cm,y=1cm]
+  \foreach \np/\lab/\yy in {1/1 core/0, 2/2 cores/-1, 4/4 cores/-2} {
+    \node[anchor=east,font=\small] at (-0.4,\yy) {\lab};
+    \fill[ompor] (0,\yy-0.3) rectangle (1,\yy+0.3);
+    \pgfmathsetmacro{\bw}{9/\np}
+    \pgfmathsetmacro{\bh}{0.6/\np}
+    \foreach \kk in {1,...,\np} {
+      \fill[poolblue] (1.12,{\yy-0.3+(\kk-1)*\bh}) rectangle ({1.12+\bw},{\yy-0.3+\kk*\bh-0.03});
+    }
+    \pgfmathsetmacro{\tval}{1+9/\np}
+    \pgfmathsetmacro{\sval}{10/\tval}
+    \node[anchor=west,font=\small] at ({1.4+\bw},\yy)
+      {\textbf{\pgfmathprintnumber[fixed,precision=2,fixed zerofill]{\sval}$\times$}\quad
+       {\color{gray}time \pgfmathprintnumber[fixed,precision=2,fixed zerofill]{\tval}}};
+  }
+  \fill[ompor] (0,-2.95) rectangle (0.6,-2.7);
+  \node[anchor=west,font=\small] at (0.7,-2.82) {serial 10\%: cannot be split};
+  \fill[poolblue] (12,-2.95) rectangle (12.6,-2.7);
+  \node[anchor=west,font=\small] at (12.7,-2.82) {parallel 90\%: shared by the cores};
+\end{tikzpicture}
+\caption{Amdahl's law with a 10\% serial part: the serial part (orange) does not shrink,
+so 4 cores give 3.08$\times$, not 4$\times$.}
+\label{fig:amdahl}
+\end{figure}
+
+% ================================================================ 3
+\section{Design}
+\subsection{Overview}
+Figure~\ref{fig:design} shows how the program works. The main thread first runs the serial
+phase of the job. It then cuts the prime-counting range into chunks and submits one task per
+chunk with \code{tp_submit()}. The tasks wait in a FIFO queue. Each worker takes the task at
+the head of the queue, runs it without holding the lock, writes its answer into its own slot
+of a results array, and goes back to the queue. The main thread calls \code{tp_wait()},
+which sleeps until the queue is empty and no task is running, and then adds up the results.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw=#1,fill=#1!10,rounded corners=2pt,line width=0.8pt,align=center,font=\small},
+  box/.default=gray,
+  arr/.style={-{Stealth[length=2.2mm]},line width=0.9pt,poolblue},
+  oarr/.style={-{Stealth[length=2.2mm]},line width=0.9pt,ompor},
+  darr/.style={-{Stealth[length=2.2mm]},line width=0.9pt,ompor,dashed}]
+  \node[box=gray,minimum width=2.4cm,minimum height=1.7cm] (main) at (0,0)
+       {Main thread\\(serial phase,\\then submits\\chunks)};
+  \foreach \qi/\tn in {0/T8,1/T7,2/T6,3/T5}
+    \node[box=poolblue,minimum width=0.85cm,minimum height=0.85cm] (q\qi) at ({3.6+\qi*1.0},0) {\tn};
+  \coordinate (qmid) at ($(q1)!0.5!(q2)$);
+  \node[font=\scriptsize,text=gray,below=1pt of q0] {tail};
+  \node[font=\scriptsize,text=gray,below=1pt of q3] {head};
+  \node[font=\scriptsize,text=gray,align=center] at ($(qmid)+(0,-1.4)$)
+       {not\_empty: idle workers sleep here\\not\_full: submit sleeps if queue is full};
+  \node[font=\small\bfseries,above=0.6cm of qmid] {Task queue (FIFO, one mutex)};
+  \draw[arr] (main.east) -- node[above,font=\scriptsize,text=gray] {tp\_submit()} (q0.west);
+  \foreach \wj in {1,...,4} {
+    \node[box=poolblue,minimum width=2.6cm,minimum height=0.7cm] (w\wj) at (10.0,{1.95-(\wj-1)*1.0})
+         {Worker \wj\ runs T\wj};
+    \draw[arr] (q3.east) -- (w\wj.west);
+  }
+  \node[font=\small\bfseries,above=0.12cm of w1] {Worker threads (created once, reused)};
+  \node[box=ompor,minimum width=2.6cm,minimum height=0.8cm] (res) at (10.0,-2.75)
+       {results[i]\\(one slot per chunk)};
+  \draw[oarr] (w4.south) -- (res.north);
+  \node[box=ompor,minimum height=1.2cm] (wait) at (2.0,-2.75)
+       {tp\_wait(): main sleeps on all\_done\\until the queue is empty and no\\task is running, then sums results[\,]};
+  \draw[darr] (main.south) -- (main.south |- wait.north);
+  \draw[darr] (res.west) -- node[above,font=\scriptsize,text=gray,align=center]
+       {last task done:\\broadcast(all\_done)} (wait.east);
+\end{tikzpicture}
+\caption{Design of the thread pool: tasks flow from the main thread through the FIFO queue
+to the workers.}
+\label{fig:design}
+\end{figure}
+
+\subsection{Data structures}
+\begin{table}[H]
+\centering\small
+\caption{Main data structures of the pool (\texttt{src/threadpool.c}).}
+\begin{tabularx}{\textwidth}{@{}P{4.6cm}P{2.9cm}L@{}}
+\toprule
+\textbf{Structure / field} & \textbf{Type} & \textbf{Purpose}\\
+\midrule
+\code{tp_task_t} & struct & One queue node: function pointer \code{fn}, argument \code{arg}, pointer \code{next}.\\
+\code{head}, \code{tail}, \code{queue_len} & pointers, size\_t & FIFO linked list: remove at head, add at tail, both $O(1)$.\\
+\code{capacity} & size\_t & 0 = unbounded; otherwise the most tasks the queue may hold.\\
+\code{threads[]} & pthread\_t array & The worker threads, created once in \code{tp_create()}.\\
+\code{lock} & pthread\_mutex\_t & Protects the queue and every counter below.\\
+\code{not_empty}, \code{not_full}, \code{all_done} & pthread\_cond\_t & Condition variables (Table~\ref{tab:cv}).\\
+\code{active} & int & Number of tasks running right now (needed by \code{tp_wait()}).\\
+\code{shutdown}, \code{mode} & int, enum & Set by \code{tp_destroy()}: graceful or immediate stop.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\caption{The three condition variables.}
+\label{tab:cv}
+\begin{tabularx}{\textwidth}{@{}P{2.3cm}P{2.4cm}LL@{}}
+\toprule
+\textbf{Condition variable} & \textbf{Who waits on it} & \textbf{Waits while} & \textbf{Who signals it}\\
+\midrule
+\code{not_empty} & idle workers & queue is empty and the pool is not shutting down & \code{tp_submit()} (signal one); \code{tp_destroy()} (broadcast)\\
+\code{not_full} & \code{tp_submit()} & a bounded queue is full & a worker that removed a task (signal one); \code{tp_destroy()}\\
+\code{all_done} & \code{tp_wait()} & queue not empty or a task is still running & the worker that finishes the last task (broadcast)\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Algorithm of a worker thread}
+\label{sec:worker}
+Every worker runs the loop below. The important design choices are that the task runs
+\textbf{outside} the lock, so the workers really run in parallel, and that every wait is
+inside a \code{while} loop.
+
+\begin{keeplisting}
+lock(mutex)
+loop forever:
+    while queue is empty and not shutdown:
+        wait(not_empty, mutex)           // sleeps, releases the mutex
+    if shutdown and (queue is empty or mode == IMMEDIATE):
+        break
+    task = remove from head;  active = active + 1
+    if queue is bounded: signal(not_full)
+    unlock(mutex)
+    task.fn(task.arg)                     // the real work, no lock held
+    lock(mutex)
+    active = active - 1;  completed = completed + 1
+    if queue is empty and active == 0: broadcast(all_done)
+unlock(mutex)
+\end{keeplisting}
+
+\code{tp_submit()} allocates a task node before taking the lock (so the critical section
+stays short), waits on \code{not_full} if the queue is bounded and full, adds the node at
+the tail and signals \code{not_empty}. \code{tp_destroy()} sets \code{shutdown}; in
+immediate mode it also frees every queued task. It then broadcasts on all condition
+variables so that no thread stays asleep, and joins every worker.
+
+\subsection{The CPU-heavy job}
+The job has two phases, which matches the model behind Amdahl's law. The \textbf{serial
+phase} is a chain of pseudo-random number steps in which every step needs the result of
+the step before, so it cannot be split between threads. It stands for the parts of real
+programs that must run in order, such as reading input or writing output, and its length is
+calibrated to take a chosen share of the one-thread run time (10\% by default). The
+\textbf{parallel phase} counts the primes below $N = 6{,}000{,}000$ by trial division, so the
+correct answer, 412{,}849, is known in advance. The range is cut into 256 chunks. Testing a
+large number costs more than testing a small one, so equal-sized chunks are \emph{not} equal
+work, which makes load balancing matter. Each chunk has its own result slot, padded to 64
+bytes (one cache line) to avoid \textbf{false sharing}.
+
+\subsection{Measurement method}
+\begin{itemize}
+  \item $T(1)$ is measured with plain serial code (no pool, no OpenMP), using wall-clock time
+        from \code{clock_gettime(CLOCK_MONOTONIC)}. The serial fraction is
+        $f = (\text{serial-phase time})/T(1)$.
+  \item For every thread count $p$ the pool is created before timing starts, because a pool
+        is created once and reused. One warm-up run is done, then three timed runs, and the
+        \textbf{median} is kept.
+  \item Measured speedup $S(p) = T(1)/T(p)$; efficiency $= S(p)/p$; Amdahl's prediction
+        $= 1/(f + (1-f)/p)$.
+  \item Every pool and OpenMP result is compared with the serial prime count; the program
+        stops if they ever differ.
+\end{itemize}
+
+% ================================================================ 4
+\section{Implementation}
+\subsection{Environment}
+All results in this report were measured on \textbf{Kali GNU/Linux Rolling} (kernel 6.12)
+running in VMware Workstation with \textbf{4 virtual CPUs} and 4\,GB of memory. The host is
+a laptop with an Intel Core i5-1334U, which has 2 performance cores and 8 efficiency cores
+(12 hardware threads). The code was compiled with \textbf{gcc 14.2} and GNU Make 4.4.1 using
+\code{-std=c11 -O2 -Wall -Wextra -pthread -fopenmp} and builds without any warning. No root
+access is needed, and because the code uses only POSIX and OpenMP it builds the same way on
+Ubuntu.
+
+\subsection{How to compile and run}
+\begin{keeplisting}
+make                     # builds ./bench, ./tests and ./demo
+./tests                  # 30 correctness checks, exit status 0 if all pass
+./demo 3 10 4            # live demo: 3 workers, 10 tasks, queue capacity 4
+./bench [-n N -t P -s %serial -c chunks -r repeats]   # core experiment
+./bench serial           # extension: serial-fraction sweep
+./bench granularity      # extension: number of tasks
+./bench schedule         # extension: OpenMP scheduling policies
+make results             # tests + all experiments, saved in results/
+python3 scripts/plot_results.py    # graphs from the CSV files
+\end{keeplisting}
+
+\subsection{Key functions}
+\begin{table}[H]
+\centering\small
+\caption{Key functions and where they are.}
+\begin{tabularx}{\textwidth}{@{}P{5.0cm}P{2.1cm}L@{}}
+\toprule
+\textbf{Function} & \textbf{File} & \textbf{What it does}\\
+\midrule
+\code{tp_create(n, capacity)} & threadpool.c & Allocates the pool, initialises the mutex and condition variables, starts $n$ workers; stops the started workers again if one fails to start.\\
+\code{worker_main()} & threadpool.c & The worker loop of Section~\ref{sec:worker}.\\
+\code{tp_submit(pool, fn, arg)} & threadpool.c & Adds a task at the tail; blocks while a bounded queue is full; returns $-1$ during shutdown.\\
+\code{tp_wait(pool)} & threadpool.c & Sleeps on \code{all_done} until the queue is empty and no task is running.\\
+\code{tp_destroy(pool, mode)} & threadpool.c & Graceful (finish the queue) or immediate (drop queued tasks) shutdown; joins all workers.\\
+\code{count_primes_range(lo, hi)} & workload.c & Trial division over $[lo, hi)$.\\
+\code{serial_chain(iterations, seed)} & workload.c & The serial phase: dependent steps that cannot be parallelised.\\
+\code{run_serial}, \code{run_pool}, \code{run_omp} & bench.c & Run the job three ways, timing the two phases; \code{calibrate()} sets the serial share.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Problems we faced}
+\begin{itemize}
+  \item \textbf{Sleeping workers.} Checking the queue in a loop would keep all workers
+        busy-waiting and wasting CPU. Condition variables fixed this: idle workers use no CPU.
+  \item \textbf{Waking up at the wrong time.} A woken worker may find that another worker
+        already took the task, so every wait is inside a \code{while} loop.
+  \item \textbf{Knowing when all work is done.} An empty queue does not mean the work is
+        finished, because tasks may still be running or submitting new tasks. The
+        \code{active} counter fixed this: \code{tp_wait()} waits for an empty queue
+        \emph{and} \code{active == 0}. (A task must not call \code{tp_wait()}, since it would
+        wait for itself.)
+  \item \textbf{Uneven chunks and noisy timings.} One chunk per thread left workers idle, so
+        we use many more chunks than threads (Section~\ref{sec:gran}). Because the VM shares
+        the laptop with Windows, we added a warm-up run, kept the median of three runs and
+        repeated the main experiment five times.
+  \item \textbf{A bug in our CSV output.} Schedule names such as \code{static,1000} contain a
+        comma, which broke the scheduling graph; text fields are now quoted.
+  \item \textbf{Only 4 virtual CPUs.} We could measure at most 4-way parallelism, so we also
+        ran 5 to 8 threads to show what happens with more threads than CPUs.
+\end{itemize}
+
+% ================================================================ 5
+\section{Results and Analysis}
+\subsection{Correctness and edge-case tests}
+\code{./tests} runs 30 checks in 15 groups (Table~\ref{tab:tests}). All 30 pass. Because
+thread bugs often appear only now and then, we ran the test program \textbf{25 times in a
+row} with no failure. We also built it with AddressSanitizer and UndefinedBehaviorSanitizer
+(no memory errors, leaks or undefined behaviour) and with ThreadSanitizer (\textbf{no data
+races} in the pool).
+
+\begin{table}[H]
+\centering\small
+\caption{Test cases (\texttt{src/tests.c}). All passed.}
+\label{tab:tests}
+\begin{tabularx}{\textwidth}{@{}P{0.5cm}LP{5.6cm}@{}}
+\toprule
+\textbf{\#} & \textbf{Test} & \textbf{What it shows}\\
+\midrule
+1 & \code{tp_create(0)}, \code{tp_create(-3)}, NULL function, NULL pool & Invalid input is rejected, not crashed on\\
+2 & \code{tp_wait()} with nothing submitted & Returns at once instead of hanging\\
+3 & 100{,}000 tiny tasks on 8 workers & Each task runs exactly once; statistics add up\\
+4 & 1 worker, 50 tasks & Tasks run in FIFO order\\
+5 & 16 workers, 3 tasks & More threads than work is handled\\
+6 & 8 tasks of 50\,ms on 4 workers & 4 run at once; total $\approx$ 100\,ms, not 400\,ms\\
+7 & 5 rounds of submit + wait & The pool can be reused\\
+8 & Tasks that submit more tasks & \code{tp_wait()} also waits for the child tasks\\
+9 & Bounded queue of capacity 2 & Queue never exceeds 2; the submitter blocks\\
+10 & Graceful destroy without \code{tp_wait()} & Queued tasks still run\\
+11 & Immediate destroy & Running task finishes, queued tasks are dropped\\
+12 & Submit during shutdown & Refused with $-1$, no hang\\
+13 & Primes: $[0,0)$, $[0,2)$, $[2,3)$, $lo > hi$, 91, 97, 1{,}000{,}001, 1{,}000{,}003, $\pi(101)=25$, $\pi(10^6)=78{,}498$ & Workload is correct at the edges\\
+14 & 7, 64 (more chunks than numbers), 1 and 256 chunks & Chunks have no gaps or overlaps\\
+15 & Pool vs OpenMP vs serial, $N = 500{,}000$ & All three give 41{,}538\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Live demo}
+The demo makes the pool visible. With 3 workers, 10 tasks and a queue capacity of 4, the
+main thread blocks when the queue is full and continues as soon as a worker takes a task.
+The 10 tasks together cover the numbers up to 10{,}000{,}001, and the total, 664{,}579, is
+the known number of primes below 10 million. An excerpt of the output from Kali:
+
+\begin{keeplisting}[basicstyle=\ttfamily\footnotesize]
+[ 0.000 s] main submitted task  5
+[ 0.000 s]   W1  starts task  1  (numbers 2..1000001)
+[ 0.000 s]   W2  starts task  2  (numbers 1000002..2000001)
+[ 0.000 s] main submitted task  6
+[ 0.000 s]   W3  starts task  3  (numbers 2000002..3000001)
+[ 0.015 s] main submitted task  7   (had to wait: queue was full)
+[ 0.148 s]   W1  done   task  1  -> 78498 primes
+...
+All done in 1.104 s. Total primes = 664579
+Tasks run by each worker:  W1=3  W2=4  W3=3
+\end{keeplisting}
+
+\subsection{Speedup: thread pool, OpenMP and Amdahl's law}
+The serial baseline took $T(1) = 1.105$\,s: 0.113\,s in the serial phase and 0.998\,s in the
+parallel phase, so the measured serial fraction is $\mathbf{f = 0.103}$. Amdahl's law
+therefore predicts at most 3.06$\times$ on 4 threads and never more than 9.7$\times$.
+Table~\ref{tab:speedup} and Figure~\ref{fig:speedup} show the results.
+
+\begin{table}[H]
+\centering\small
+\caption{Speedup $S$ on 1--4 threads ($N = 6{,}000{,}000$, 256 chunks, 10\% serial, median of 3); K--F = Karp--Flatt metric.}
+\label{tab:speedup}
+\begin{tabular}{@{}ccccccc@{}}
+\toprule
+\textbf{Threads} & \textbf{Pool time (s)} & \textbf{Pool $S$} & \textbf{OMP time (s)} & \textbf{OMP $S$} & \textbf{Amdahl} & \textbf{K--F pool / OMP}\\
+\midrule
+1 & 1.087 & 1.02$\times$ & 1.105 & 1.00$\times$ & 1.00$\times$ & --\\
+2 & 0.722 & 1.53$\times$ & 0.676 & 1.63$\times$ & 1.81$\times$ & 0.31 / 0.22\\
+3 & 0.545 & 2.03$\times$ & 0.572 & 1.93$\times$ & 2.49$\times$ & 0.24 / 0.28\\
+4 & 0.422 & 2.62$\times$ & 0.458 & 2.41$\times$ & 3.06$\times$ & 0.18 / 0.22\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.66\textwidth,height=6.2cm,xlabel={Threads ($p$)},
+  ylabel={Speedup $T(1)/T(p)$},xmin=0.8,xmax=4.7,ymin=0,ymax=4.5,xtick={1,2,3,4},
+  ytick={0,1,2,3,4},legend pos=north west,clip=false]
+  \addplot[ideal,densely dotted,thick] coordinates {(1,1)(2,2)(3,3)(4,4)};
+  \addlegendentry{Ideal (linear)}
+  \addplot[model,dashed,thick] coordinates {(1,1.00)(2,1.81)(3,2.49)(4,3.06)};
+  \addlegendentry{Amdahl's law (predicted)}
+  \addplot[poolblue,thick,mark=*] coordinates {(1,1.02)(2,1.53)(3,2.03)(4,2.62)};
+  \addlegendentry{Thread pool (measured)}
+  \addplot[ompor,thick,mark=square*] coordinates {(1,1.00)(2,1.63)(3,1.93)(4,2.41)};
+  \addlegendentry{OpenMP (measured)}
+  \node[anchor=west,font=\footnotesize] at (axis cs:4.06,2.72) {pool 2.62$\times$};
+  \node[anchor=west,font=\footnotesize] at (axis cs:4.06,2.31) {OpenMP 2.41$\times$};
+\end{axis}
+\end{tikzpicture}
+\caption{Measured speedup of the pool and OpenMP against Amdahl's prediction and ideal
+linear speedup.}
+\label{fig:speedup}
+\end{figure}
+
+\textbf{What the results show.} Both versions get faster as threads are added, and both stay
+\emph{below} Amdahl's curve, as expected, because Amdahl's law is an upper bound. On 4
+threads the pool reached 2.62$\times$ and OpenMP 2.41$\times$, which is 86\% and 79\% of the
+prediction. The Karp--Flatt values (0.18--0.31) are clearly larger than the real serial
+fraction (0.10), so part of the loss comes from overhead rather than from serial code: the
+four virtual CPUs share the laptop with Windows and VMware, they may be placed on the slower
+efficiency cores, and the last chunks of the range are the most expensive, so at the end
+some workers wait while one finishes.
+
+\textbf{Pool versus OpenMP.} In this run the pool was slightly faster, but we repeated the
+4-thread measurement five times and the pool ranged from 2.49$\times$ to 2.62$\times$ while
+OpenMP ranged from 2.41$\times$ to 2.76$\times$. The difference between them is smaller than
+the run-to-run variation, so the honest conclusion is that \textbf{our pool performs as well
+as OpenMP} on this job. This makes sense: both hand out one chunk at a time to whichever
+thread is free, and \code{libgomp} itself keeps a pool of threads. With 1 thread the pool
+took 1.087\,s against 1.105\,s for plain serial code, and creating the pool took less than
+half a millisecond, so the pool adds almost no overhead.
+
+\subsection{Effect of the serial fraction}
+We changed the length of the serial phase from 0\% to 75\% of $T(1)$ and measured the
+speedup on 4 threads (Table~\ref{tab:serial}, Figure~\ref{fig:serial}). The measured curves
+have the same shape as Amdahl's curve: every bit of extra serial code costs speedup, and with
+$f = 0.5$ even a perfect machine could never be more than 2$\times$ faster. The gap between
+measurement and prediction is largest when $f = 0$ (3.34$\times$ instead of 4$\times$). That
+16\% loss is pure overhead, which Amdahl's law does not model. As $f$ grows, more of the time
+is spent in serial code, which has no parallel overhead, so the measured points move onto the
+curve.
+
+\begin{table}[H]
+\centering\small
+\caption{Serial-fraction sweep on 4 threads.}
+\label{tab:serial}
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+\textbf{Target serial share} & \textbf{Measured $f$} & \textbf{Pool} & \textbf{OpenMP} & \textbf{Amdahl} & \textbf{Limit $1/f$}\\
+\midrule
+0\%  & 0.000 & 3.34$\times$ & 3.29$\times$ & 4.00$\times$ & none\\
+5\%  & 0.048 & 2.75$\times$ & 2.59$\times$ & 3.50$\times$ & 20.83$\times$\\
+10\% & 0.110 & 2.29$\times$ & 2.34$\times$ & 3.01$\times$ & 9.14$\times$\\
+25\% & 0.246 & 2.06$\times$ & 1.94$\times$ & 2.30$\times$ & 4.06$\times$\\
+50\% & 0.499 & 1.51$\times$ & 1.52$\times$ & 1.60$\times$ & 2.00$\times$\\
+75\% & 0.744 & 1.25$\times$ & 1.26$\times$ & 1.24$\times$ & 1.34$\times$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\textwidth,height=5.6cm,xlabel={Serial fraction $f$ (\% of 1-thread run time)},
+  ylabel={Speedup on 4 threads},xmin=-2,xmax=78,ymin=0,ymax=4.3,legend pos=north east]
+  \addplot[model,dashed,thick,domain=0:75,samples=60] {1/(x/100 + (1-x/100)/4)};
+  \addlegendentry{Amdahl's law (predicted)}
+  \addplot[poolblue,thick,mark=*] coordinates {(0,3.34)(4.8,2.75)(11.0,2.29)(24.6,2.06)(49.9,1.51)(74.4,1.25)};
+  \addlegendentry{Thread pool (measured)}
+  \addplot[ompor,thick,mark=square*] coordinates {(0,3.29)(4.8,2.59)(11.0,2.34)(24.6,1.94)(49.9,1.52)(74.4,1.26)};
+  \addlegendentry{OpenMP (measured)}
+\end{axis}
+\end{tikzpicture}
+\caption{Speedup on 4 threads as the serial fraction grows, compared with Amdahl's law.}
+\label{fig:serial}
+\end{figure}
+
+\subsection{More threads than CPUs}
+We also ran the pool and OpenMP with 5 to 8 threads on the 4-CPU VM (Table~\ref{tab:over}).
+The speedup stays at about 2.5$\times$: extra threads do not add CPUs, they only take turns on
+the same 4. Amdahl's $p$ is the number of \emph{processors}, not threads, so the prediction for
+8 ``processors'' (4.76$\times$) does not apply here. This is also why the size of a thread pool
+is usually set from the number of CPUs.
+
+\begin{table}[H]
+\centering\small
+\caption{Oversubscription: 1--8 threads on 4 virtual CPUs (speedup).}
+\label{tab:over}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+\textbf{Threads} & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8\\
+\midrule
+Pool   & 1.00 & 1.56 & 1.88 & 2.55 & 2.48 & 2.49 & 2.42 & 2.54\\
+OpenMP & 1.01 & 1.64 & 1.91 & 2.49 & 2.45 & 2.52 & 2.39 & 2.52\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Task size (granularity)}
+\label{sec:gran}
+With 4 threads and no serial phase, we changed how many tasks the range is cut into
+(Figure~\ref{fig:gran}). With \textbf{1 task} one worker does everything (0.98$\times$). With
+\textbf{4 tasks}, one per thread, the chunk with the largest numbers takes the longest and
+the other workers sit idle at the end (2.32$\times$). Between about \textbf{64 and 32{,}768
+tasks} the work is well balanced and the speedup is about 3.0--3.2$\times$. With
+\textbf{262{,}144 tasks} of only 22 numbers each, every task does so little work that the
+cost of \code{malloc()}, locking the queue and signalling becomes noticeable, and all four
+workers compete for the same mutex: the speedup falls to 2.79$\times$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\textwidth,height=5.4cm,xmode=log,log basis x=10,
+  xlabel={Number of tasks (log scale)},ylabel={Speedup on 4 threads},ymin=0,ymax=3.6,
+  xtick={1,10,100,1000,10000,100000},xticklabels={1,10,100,1k,10k,100k},
+  legend pos=south east]
+  \addplot[poolblue,thick,mark=*] coordinates {(1,0.98)(4,2.32)(16,2.73)(64,2.98)(256,3.05)(1024,3.17)(4096,3.04)(32768,3.21)(262144,2.79)};
+  \addlegendentry{Thread pool}
+  \addplot[ompor,thick,mark=square*] coordinates {(1,0.94)(4,2.38)(16,2.34)(64,2.88)(256,3.12)(1024,3.09)(4096,3.16)(32768,2.96)(262144,2.93)};
+  \addlegendentry{OpenMP dynamic,1}
+\end{axis}
+\end{tikzpicture}
+\caption{Speedup on 4 threads for different numbers of tasks.}
+\label{fig:gran}
+\end{figure}
+
+\subsection{OpenMP scheduling policies}
+Here OpenMP loops over the numbers directly, one number per iteration, with different
+\code{schedule} clauses (Figure~\ref{fig:sched}). Plain \code{static} gives each thread one
+large block; the last block holds the largest numbers, so it is the slowest (2.32$\times$).
+\code{static,1000} deals out blocks of 1{,}000 in turn, which spreads the expensive numbers
+(3.15$\times$). \code{dynamic,1} balances perfectly but takes a shared counter for each of
+the 6 million iterations (2.90$\times$). \code{dynamic,1000} combines good balance with low
+overhead and was the fastest (3.52$\times$); \code{guided} was close (3.22$\times$). Our pool
+shows the same pattern: 1 task per thread gave 2.89$\times$ and 64 tasks per thread
+3.41$\times$. The ``1 task per thread'' case gave 2.32$\times$ in Section~\ref{sec:gran} and
+2.89$\times$ here, although it is the same configuration: with only four big tasks the result
+depends on which virtual CPU gets the most expensive chunk, so coarse division of work is not
+only slower but also less predictable.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar,width=0.62\textwidth,height=6.0cm,xmin=0,xmax=4.2,
+  xlabel={Speedup on 4 threads},y dir=reverse,ytick={1,...,7},
+  yticklabels={static (1 block each),{static,1000},{dynamic,1},{dynamic,1000},guided,
+    {pool, 1 task per thread},{pool, 64 tasks/thread}},
+  ymajorgrids=false,bar width=8pt,enlarge y limits=0.12,
+  nodes near coords={\pgfmathprintnumber[fixed,precision=2,fixed zerofill]{\pgfplotspointmeta}$\times$},
+  nodes near coords style={font=\footnotesize},point meta=x,
+  legend style={at={(0.5,-0.3)},anchor=north,legend columns=2,/tikz/every even column/.append style={column sep=0.5cm}},area legend]
+  \addplot[fill=ompor,draw=none,bar shift=0pt] coordinates {(2.32,1)(3.15,2)(2.90,3)(3.52,4)(3.22,5)};
+  \addlegendentry{OpenMP}
+  \addplot[fill=poolblue,draw=none,bar shift=0pt] coordinates {(2.89,6)(3.41,7)};
+  \addlegendentry{Thread pool}
+\end{axis}
+\end{tikzpicture}
+\caption{OpenMP schedule clauses and our pool on the same uneven loop, 4 threads.}
+\label{fig:sched}
+\end{figure}
+
+% ================================================================ 6
+\section{Limitations and Conclusion}
+\subsection{Limitations}
+\begin{itemize}
+  \item \textbf{One lock for the whole queue.} It is simple and was not a bottleneck for
+        normal task sizes, but with very small tasks or many more cores all workers would
+        compete for it. Pools such as Java's ForkJoinPool and Intel TBB give each worker its
+        own queue and let idle workers \emph{steal} work from others.
+  \item \textbf{Measured in a 4-CPU virtual machine} on a laptop with mixed fast and slow
+        cores. The numbers are noisy and limited to 4-way parallelism; a lab machine with
+        8--16 physical cores would show the Amdahl limit more clearly.
+  \item \textbf{Fixed pool size and no return values.} The pool does not grow or shrink with
+        the load, and a task cannot return a value directly (no ``futures'');
+        \code{tp_wait()} waits for all tasks rather than for one.
+  \item \textbf{Synthetic serial phase.} The serial chain imitates serial code; in a real
+        application the serial part would come from I/O and set-up work.
+\end{itemize}
+
+\subsection{Conclusion}
+We built a working thread pool in C with POSIX threads, one mutex and three condition
+variables, and showed with 30 tests, repeated runs and sanitizers that it is correct,
+including edge cases such as empty waits, bounded queues, nested submissions and both
+shutdown modes. Running a CPU-heavy job with the pool and with OpenMP gave the same
+performance within measurement noise: about 2.5$\times$ on 4 virtual CPUs with a 10\% serial
+part, against 3.06$\times$ predicted by Amdahl's law. Amdahl's law correctly predicted the
+shape of the speedup curve and the effect of more serial code, but it is an upper bound:
+overhead, uneven work and the virtual machine took away a further 15--20\%. Our extensions
+showed that \emph{how} work is divided matters as much as how many threads are used: too few
+tasks leave cores idle, too many make the lock the bottleneck, and dynamic scheduling with
+medium-sized chunks worked best. With more time we would add work stealing, futures and an
+adaptive pool size, and repeat the measurements on a machine with more cores.
+
+% ================================================================ 7
+\section{References}
+\small
+\begin{enumerate}[label={[\arabic*]},leftmargin=*]
+  \item A.~Silberschatz, P.~B.~Galvin and G.~Gagne, \emph{Operating System Concepts}, 10th ed.
+        Hoboken, NJ: Wiley, 2018. Section~4.2 (Multicore Programming and Amdahl's Law),
+        Section~4.5.1 (Thread Pools), Section~4.5.3 (OpenMP), Section~4.5.4 (Grand Central
+        Dispatch), Section~6.5 (Mutex Locks), Section~7.1.1 (The Bounded-Buffer Problem),
+        Section~7.3 (POSIX Synchronization).
+  \item The Linux man-pages project: \code{pthread_create(3)}, \code{pthread_join(3)},
+        \code{pthread_mutex_lock(3p)}, \code{pthread_cond_wait(3p)},
+        \code{pthread_cond_signal(3p)}, \code{clock_gettime(2)}.
+  \item OpenMP Architecture Review Board, \emph{OpenMP Application Programming Interface},
+        Version~4.5, November 2015.
+  \item Free Software Foundation, \emph{GNU libgomp: GNU Offloading and Multi Processing
+        Runtime Library} manual.
+  \item G.~M.~Amdahl, ``Validity of the single processor approach to achieving large scale
+        computing capabilities,'' in \emph{Proc. AFIPS Spring Joint Computer Conference},
+        1967, pp.~483--485.
+  \item A.~H.~Karp and H.~P.~Flatt, ``Measuring parallel processor performance,''
+        \emph{Communications of the ACM}, vol.~33, no.~5, pp.~539--543, 1990.
+  \item Oracle, Java Platform SE documentation: \nolinkurl{java.util.concurrent.ExecutorService}
+        and \nolinkurl{Executors}.
+  \item Microsoft, ``Thread Pools,'' Win32 API documentation, Microsoft Learn.
+  \item The Linux kernel documentation, ``Concurrency Managed Workqueue (cmwq),''
+        \nolinkurl{Documentation/core-api/workqueue.rst}.
+\end{enumerate}
+
+\end{document}

@@ -1,0 +1,15 @@
+# compiled programs (rebuild with `make`)
+bench
+tests
+demo
+*.o
+*.exe
+
+# Python cache
+__pycache__/
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.synctex.gz

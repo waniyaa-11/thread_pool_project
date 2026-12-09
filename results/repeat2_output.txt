@@ -1,0 +1,17 @@
+Thread Pools and OpenMP benchmark | CPUs available: 4 | max threads: 4
+
+=== SPEEDUP: thread pool vs OpenMP vs Amdahl's law ===
+primes below 6000000 = 412849   chunks = 256   repeats = 3
+serial baseline T(1) = 1.122 s  (serial phase 0.118 s + parallel phase 1.005 s)
+measured serial fraction f = 0.105  ->  Amdahl limit 1/f = 9.50x
+
+  (writing results/repeat2/speedup.csv)
+threads |   pool(s)  speedup    eff |    omp(s)  speedup    eff |   Amdahl |  KF pool   KF omp
+--------+---------------------------+---------------------------+----------+------------------
+      1 |     1.158    0.97x    97% |     1.140    0.98x    98% |    1.00x |    0.000    0.000
+      2 |     0.677    1.66x    83% |     0.688    1.63x    82% |    1.81x |    0.207    0.227
+      3 |     0.586    1.91x    64% |     0.536    2.09x    70% |    2.48x |    0.284    0.217
+      4 |     0.450    2.49x    62% |     0.452    2.48x    62% |    3.04x |    0.201    0.204
+
+All pool and OpenMP results matched the serial prime count.
+KF = Karp-Flatt experimentally determined serial fraction.

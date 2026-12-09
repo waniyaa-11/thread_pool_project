@@ -1,0 +1,37 @@
+Thread pool demo: 3 workers, 10 tasks, queue capacity 4
+
+[ 0.000 s] main submitted task  1
+[ 0.000 s] main submitted task  2
+[ 0.000 s] main submitted task  3
+[ 0.000 s] main submitted task  4
+[ 0.000 s] main submitted task  5
+[ 0.000 s]   W1  starts task  1  (numbers 2..1000001)
+[ 0.000 s]   W2  starts task  2  (numbers 1000002..2000001)
+[ 0.000 s] main submitted task  6
+[ 0.000 s]   W3  starts task  3  (numbers 2000002..3000001)
+[ 0.015 s] main submitted task  7   (had to wait: queue was full)
+[ 0.148 s]   W1  done   task  1  -> 78498 primes
+[ 0.148 s]   W1  starts task  4  (numbers 3000002..4000001)
+[ 0.148 s] main submitted task  8   (had to wait: queue was full)
+[ 0.171 s]   W2  done   task  2  -> 70435 primes
+[ 0.171 s]   W2  starts task  5  (numbers 4000002..5000001)
+[ 0.171 s] main submitted task  9   (had to wait: queue was full)
+[ 0.236 s]   W3  done   task  3  -> 67883 primes
+[ 0.236 s]   W3  starts task  6  (numbers 5000002..6000001)
+[ 0.236 s] main submitted task 10   (had to wait: queue was full)
+[ 0.236 s] main waits for all tasks (tp_wait)
+[ 0.406 s]   W1  done   task  4  -> 66330 primes
+[ 0.406 s]   W1  starts task  7  (numbers 6000002..7000001)
+[ 0.412 s]   W2  done   task  5  -> 65367 primes
+[ 0.412 s]   W2  starts task  8  (numbers 7000002..8000001)
+[ 0.588 s]   W3  done   task  6  -> 64336 primes
+[ 0.588 s]   W3  starts task  9  (numbers 8000002..9000001)
+[ 0.732 s]   W2  done   task  8  -> 63129 primes
+[ 0.732 s]   W2  starts task 10  (numbers 9000002..10000001)
+[ 0.817 s]   W1  done   task  7  -> 63799 primes
+[ 1.041 s]   W3  done   task  9  -> 62712 primes
+[ 1.104 s]   W2  done   task 10  -> 62090 primes
+
+All done in 1.104 s. Total primes = 664579
+Tasks run by each worker:  W1=3  W2=4  W3=3
+Longest the queue ever got: 4 (capacity 4)

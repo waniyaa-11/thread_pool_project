@@ -1,0 +1,67 @@
+Thread pool / workload tests
+
+[1] Invalid arguments
+  PASS  tp_create(0 threads) is rejected
+  PASS  tp_create(negative threads) is rejected
+  PASS  tp_create(2 threads) succeeds
+  PASS  tp_submit(NULL function) is rejected
+  PASS  tp_submit(NULL pool) is rejected
+
+[2] tp_wait() with an empty queue
+  PASS  returns immediately when nothing was submitted
+
+[3] 100000 tiny tasks, 8 workers
+  PASS  every task ran exactly once
+  PASS  statistics agree: submitted = completed = sum over workers
+
+[4] One worker runs tasks in FIFO order
+  PASS  tasks ran in the order they were submitted
+
+[5] 16 workers, only 3 tasks
+  PASS  all 3 tasks ran, idle workers did no harm
+
+[6] Workers really run at the same time
+        8 tasks x 50 ms on 4 workers took 101 ms, max running at once = 4
+  PASS  exactly 4 tasks ran concurrently
+  PASS  8 x 50 ms finished in about 2 x 50 ms, not 8 x 50 ms
+
+[7] Pool can be reused after tp_wait()
+  PASS  5 rounds of 100 tasks = 500
+
+[8] Tasks that submit more tasks
+  PASS  tp_wait() also waited for the 100 child tasks
+
+[9] Bounded queue (capacity 2) blocks the submitter
+        submitting 6 tasks took 122 ms, max queue length = 2
+  PASS  queue never held more than 2 tasks
+  PASS  tp_submit() blocked while the queue was full
+  PASS  all 6 tasks still ran
+
+[10] Graceful shutdown finishes queued tasks
+  PASS  all 20 queued tasks ran before exit
+
+[11] Immediate shutdown drops queued tasks
+        1 of 20 tasks ran
+  PASS  the running task finished, the rest were dropped
+
+[12] Submitting while the pool shuts down is refused
+  PASS  children submitted during shutdown were refused
+
+[13] Prime counting edge cases and known values
+  PASS  empty range [0,0) has 0 primes
+  PASS  0 and 1 are not prime
+  PASS  2 is prime
+  PASS  reversed range (lo > hi) gives 0
+  PASS  is_prime on 3, 97, 91 = 7*13, 1
+  PASS  is_prime(1000003) yes, 1000001 = 101*9901 no
+  PASS  25 primes below 101
+  PASS  78498 primes below 10^6
+
+[14] Chunking covers the range with no gaps or overlaps
+  PASS  7, 64 (more chunks than numbers), 1 and 256 chunks all correct
+
+[15] Pool, OpenMP and serial code agree
+        serial = 41538, pool = 41538, OpenMP = 41538
+  PASS  all three give 41538 primes below 500000
+
+30 checks, 30 passed, 0 failed

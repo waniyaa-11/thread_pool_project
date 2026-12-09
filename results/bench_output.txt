@@ -1,0 +1,58 @@
+Thread Pools and OpenMP benchmark | CPUs available: 4 | max threads: 4
+
+=== SPEEDUP: thread pool vs OpenMP vs Amdahl's law ===
+primes below 6000000 = 412849   chunks = 256   repeats = 3
+serial baseline T(1) = 1.105 s  (serial phase 0.113 s + parallel phase 0.998 s)
+measured serial fraction f = 0.103  ->  Amdahl limit 1/f = 9.74x
+
+  (writing results/speedup.csv)
+threads |   pool(s)  speedup    eff |    omp(s)  speedup    eff |   Amdahl |  KF pool   KF omp
+--------+---------------------------+---------------------------+----------+------------------
+      1 |     1.087    1.02x   102% |     1.105    1.00x   100% |    1.00x |    0.000    0.000
+      2 |     0.722    1.53x    76% |     0.676    1.63x    82% |    1.81x |    0.307    0.224
+      3 |     0.545    2.03x    68% |     0.572    1.93x    64% |    2.49x |    0.240    0.277
+      4 |     0.422    2.62x    66% |     0.458    2.41x    60% |    3.06x |    0.176    0.219
+
+All pool and OpenMP results matched the serial prime count.
+KF = Karp-Flatt experimentally determined serial fraction.
+
+=== SERIAL FRACTION SWEEP at 4 threads ===
+  (writing results/serial_sweep.csv)
+  target        f |      pool    OpenMP |    Amdahl   limit 1/f
+------------------+---------------------+----------------------
+      0%    0.000 |     3.34x     3.29x |     4.00x        none
+      5%    0.048 |     2.75x     2.59x |     3.50x      20.83x
+     10%    0.109 |     2.29x     2.34x |     3.01x       9.14x
+     25%    0.246 |     2.06x     1.94x |     2.30x       4.06x
+     50%    0.499 |     1.51x     1.52x |     1.60x       2.00x
+     75%    0.744 |     1.25x     1.26x |     1.24x       1.34x
+
+=== TASK GRANULARITY at 4 threads (no serial phase) ===
+  (writing results/granularity.csv)
+serial time = 0.982 s
+    tasks    nums/task |   pool(s)  speedup |    omp(s)  speedup
+-----------------------+--------------------+-------------------
+        1      5999998 |     0.999    0.98x |     1.046    0.94x
+        4      1499999 |     0.423    2.32x |     0.413    2.38x
+       16       374999 |     0.360    2.73x |     0.419    2.34x
+       64        93749 |     0.330    2.98x |     0.341    2.88x
+      256        23437 |     0.322    3.05x |     0.314    3.12x
+     1024         5859 |     0.310    3.17x |     0.318    3.09x
+     4096         1464 |     0.323    3.04x |     0.310    3.16x
+    32768          183 |     0.306    3.21x |     0.332    2.96x
+   262144           22 |     0.352    2.79x |     0.335    2.93x
+
+=== OPENMP SCHEDULING at 4 threads (no serial phase) ===
+Bigger numbers take longer to test, so equal-sized blocks of the
+loop are NOT equal work. This is where the schedule matters.
+  (writing results/schedule.csv)
+1 thread: 1.107 s, 412849 primes
+schedule                       time(s)   speedup
+static (one block/thread)        0.476     2.32x
+static,1000                      0.352     3.15x
+dynamic,1                        0.382     2.90x
+dynamic,1000                     0.315     3.52x
+guided                           0.344     3.22x
+pool, 1 task per thread          0.383     2.89x
+pool, 64 tasks/thread            0.324     3.41x
+tasks run by each pool worker (all runs above): 197 196 194 193
